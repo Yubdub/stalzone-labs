@@ -224,7 +224,7 @@ function hasFinderStatTargets(filters){return Object.entries(filters).some(([key
 function renderGettingStarted(){
  $('progress').textContent='';$('results').classList.remove('stale');$('resultOrder').closest('.resultSort').hidden=true;
  $('results').innerHTML=`<section class="finderWelcome" aria-labelledby="finderWelcomeTitle">
- <div class="welcomeIntro"><span class="welcomeEyebrow">BUILD OPTIMIZER</span><h2 id="finderWelcomeTitle">Getting Started</h2><p>Choose your gear. Set your targets. Find a build that fits.</p></div>
+ <div class="welcomeIntro"><span class="welcomeEyebrow">BUILD OPTIMIZER</span><h2 id="finderWelcomeTitle">Getting Started</h2><p>Find STALCRAFT artifact builds for your armor, container and budget. Compare stats, use your stored artifacts and plan upgrades.</p></div>
  <ol class="welcomeSteps">
  <li><span class="welcomeStepNumber">01</span><div><h3>Choose your equipment</h3><p>Select your armor, its upgrade level, and your bag or container on the left.</p></div></li>
  <li><span class="welcomeStepNumber">02</span><div><h3>Set your wallet &amp; stat targets</h3><p>Enter a budget and at least one stat requirement. Leave other limits blank. Use the circled ? icons for help.</p></div></li>

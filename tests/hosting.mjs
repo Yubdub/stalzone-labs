@@ -11,6 +11,8 @@ try{
  assert.equal((await request('/healthz')).status,200);
  assert.equal((await request('/')).status,200);
  assert.equal((await request('/app.js')).status,200);
+ assert.equal((await request('/robots.txt')).status,200);
+ assert.equal((await request('/sitemap.xml')).status,200);
  const prices=await (await request('/api/prices?region=EU')).json();assert.equal(prices.market.generatedAt,'2026-10-28T00:00:00Z');assert.equal(prices.market.items.test.history,undefined);
  assert.equal((await request('/api/prices?region=NO')).status,400);
  assert.equal((await request('/healthz',{Host:'unknown.example'})).status,403);
