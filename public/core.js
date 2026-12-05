@@ -51,7 +51,11 @@ export function refineBuildQualities(data,cfg,seeds){const found=[],seenSeeds=ne
 
 export function exploreBuildReplacements(data,cfg,seeds,candidates){if(!seeds.length)return[];const byCohort=new Map();for(const c of candidates){const key=c.id+':'+c.rarity+':'+c.level+':'+c.bonusKeys.join(',');if(!byCohort.has(key)||byCohort.get(key).quality<c.quality)byCohort.set(key,c);}const choices=[...byCohort.values()],found=[];const merit=r=>{let penalty=r.distance;for(let i=0;i<infections.length;i++)penalty+=Math.max(0,(r.s[infections[i]]||0)-(i<4?10:i===4?(cfg.frost??20):0))/10;return r.s.ehp-penalty*300;};let beam=seeds.map(b=>evaluateEditedBuild(b.items,cfg,data));for(let pass=0;pass<3;pass++){let pool=[...beam];for(const build of beam)for(let slot=0;slot<build.items.length;slot++)for(const c of choices){const old=build.items[slot];if(old.id===c.id&&old.rarity===c.rarity&&old.quality===c.quality)continue;const items=build.items.map((item,i)=>i===slot?{id:c.id,rarity:c.rarity,quality:c.quality,level:c.level,bonusKeys:c.bonusKeys}:item),r=evaluateEditedBuild(items,cfg,data);if(r.distance>.3)continue;pool.push(r);if(pool.length>2000){pool.sort((a,b)=>merit(b)-merit(a));pool.length=160;}}pool.sort((a,b)=>merit(b)-merit(a));const families=new Set();beam=pool.filter(r=>{const key=r.items.map(i=>i.id+':'+i.rarity).sort().join('/');if(families.has(key))return false;families.add(key);return true;}).slice(0,8);found.push(...beam.filter(r=>r.safe&&r.matches));}const refined=refineBuildQualities(data,cfg,beam);return [...found,...refined].map(r=>{const cost=buildCost(r.items,cfg,data,cfg.market||{});return{...r,...scoreAcquisition(r.items,cfg,data),purchase:cost.knownPurchaseSubtotal,unknown:cost.purchaseNeeded-cost.purchaseCovered,rarityPeak:Math.max(0,...r.items.map(i=>i.rarity)),rarityBurden:r.items.reduce((n,i)=>n+i.rarity,0),tokens:r.items.map(i=>i.id+':'+i.rarity+':'+i.quality+':'+i.level)};});}
 
-export function optimize(data,configuration,progress=()=>{}){const cfg={...configuration,includeOrdinaryArtifacts:configuration.includeOrdinaryArtifacts===true,filters:effectiveFilters(configuration),ownedInventory:configuration.omitOwned===false?[]:normalizeOwnedQuality(configuration.ownedInventory||[])};const first=optimizePass(data,{...cfg,collectDiscoveryPool:true},(depth,slots)=>progress(depth,slots*2));const second=optimizePass(data,{...cfg,distinctPass:true,collectDiscoveryPool:true},(depth,slots)=>progress(first.slots+depth,slots*2));const reference=optimizerReferenceResult(data,cfg);const all=[...(reference?[reference]:[]),...first.discoveryPool,...second.discoveryPool],unique=new Map();for(const build of all){const checked=reuseStoredCopies(data,cfg,build.items);const key=checked.items.map(i=>[i.id,i.rarity,i.level,i.quality,(i.bonusKeys||[]).slice().sort().join(',')].join(':')).sort().join('/');if(unique.has(key))continue;if(checked.items.length===first.slots&&checked.safe&&checked.matches)unique.set(key,{...build,...checked});}const pool=[...unique.values()];const compare=(a,b)=>(cfg.preferAcquisition?(a.acquisitionUnknown??0)-(b.acquisitionUnknown??0)||(a.acquisitionEffort??Infinity)-(b.acquisitionEffort??Infinity):0)||(cfg.ignoreMarketDetails?compareRarity(a,b):0)||(Array.isArray(cfg.statPriorities)?priorityScore(b.s,cfg.statPriorities)-priorityScore(a.s,cfg.statPriorities):b.s.ehp-a.s.ehp)||(a.unknown-b.unknown)||(a.purchase-b.purchase);pool.sort(compare);const armor=data.armor.find(a=>a.id===cfg.armor)?.levels[cfg.armorLevel]||{},container=[...data.containers,...data.backpacks].find(c=>c.id===cfg.container)?.levels[0]||{},baseline=totals({},armor,container,cfg.includeNegativeSpeed),recommendation=recommendValueBuild(pool,cfg,baseline),ordered=recommendation?[recommendation.build,...pool.filter(b=>b!==recommendation.build)]:pool;const leaders=cfg.includeStatLeaders?buildStatLeaders(cfg.preferAcquisition?pool.filter(b=>b.acquisitionUnknown===0):pool,cfg):[];for(const b of leaders)b.statLeader=true;const result=selectDiverseBuilds(ordered,Math.min(Math.max(1,cfg.minTypeChanges??2),Math.max(1,first.slots)),50,leaders);const family=b=>b.items.map(i=>i.id+':'+i.rarity).sort().join('/');return{result,slots:first.slots,candidates:first.candidates,exactCount:pool.length,ownedChecked:first.ownedChecked,ownedSearchComplete:first.ownedSearchComplete,ownedExactEntries:first.ownedExactEntries,searchPasses:2,coverage:{primary: new Set(first.discoveryPool.map(family)).size,additional:new Set(second.discoveryPool.map(family)).size,combined:new Set(pool.map(family)).size},...(cfg.traceSearch?{searchCoverage:{prepared:pool.map(b=>({items:b.items,ehp:b.s.ehp})),qualitySeeds:[...(first.searchCoverage?.qualitySeeds||[]),...(second.searchCoverage?.qualitySeeds||[])]}}:{})};}
+export function optimize(data,configuration,progress=()=>{}){const cfg={...configuration,includeOrdinaryArtifacts:configuration.includeOrdinaryArtifacts===true,filters:effectiveFilters(configuration),ownedInventory:configuration.omitOwned===false?[]:normalizeOwnedQuality(configuration.ownedInventory||[])};const first=optimizePass(data,{...cfg,collectDiscoveryPool:true},(depth,slots)=>progress(depth,slots*2));const second=optimizePass(data,{...cfg,distinctPass:true,collectDiscoveryPool:true},(depth,slots)=>progress(first.slots+depth,slots*2));const reference=optimizerReferenceResult(data,cfg);const all=[...(reference?[reference]:[]),...first.discoveryPool,...second.discoveryPool],unique=new Map();for(const build of all){const checked=reuseStoredCopies(data,cfg,build.items);const key=checked.items.map(i=>[i.id,i.rarity,i.level,i.quality,(i.bonusKeys||[]).slice().sort().join(',')].join(':')).sort().join('/');if(unique.has(key))continue;if(checked.items.length===first.slots&&checked.safe&&checked.matches)unique.set(key,{...build,...checked});}const pool=[...unique.values()];const compare=(a,b)=>(cfg.preferAcquisition?(a.acquisitionUnknown??0)-(b.acquisitionUnknown??0)||(a.acquisitionEffort??Infinity)-(b.acquisitionEffort??Infinity):0)||(cfg.ignoreMarketDetails?compareRarity(a,b):0)||(Array.isArray(cfg.statPriorities)?priorityScore(b.s,cfg.statPriorities)-priorityScore(a.s,cfg.statPriorities):b.s.ehp-a.s.ehp)||(a.unknown-b.unknown)||(a.purchase-b.purchase);pool.sort(compare);
+ const upgrades=budgetRarityUpgrades(data,cfg,pool);
+ for(const upgrade of upgrades)if(!pool.includes(upgrade))pool.push(upgrade);
+ pool.sort(compare);
+ const armor=data.armor.find(a=>a.id===cfg.armor)?.levels[cfg.armorLevel]||{},container=[...data.containers,...data.backpacks].find(c=>c.id===cfg.container)?.levels[0]||{},baseline=totals({},armor,container,cfg.includeNegativeSpeed),recommendation=recommendValueBuild(pool,cfg,baseline),ordered=recommendation?[recommendation.build,...pool.filter(b=>b!==recommendation.build)]:pool;const leaders=cfg.includeStatLeaders?buildStatLeaders(cfg.preferAcquisition?pool.filter(b=>b.acquisitionUnknown===0):pool,cfg):[];for(const b of leaders)b.statLeader=true;const result=selectDiverseBuilds(ordered,Math.min(Math.max(1,cfg.minTypeChanges??2),Math.max(1,first.slots)),50,[...leaders,...upgrades]);const family=b=>b.items.map(i=>i.id+':'+i.rarity).sort().join('/');return{result,slots:first.slots,candidates:first.candidates,exactCount:pool.length,ownedChecked:first.ownedChecked,ownedSearchComplete:first.ownedSearchComplete,ownedExactEntries:first.ownedExactEntries,searchPasses:2,coverage:{primary: new Set(first.discoveryPool.map(family)).size,additional:new Set(second.discoveryPool.map(family)).size,combined:new Set(pool.map(family)).size},...(cfg.traceSearch?{searchCoverage:{prepared:pool.map(b=>({items:b.items,ehp:b.s.ehp})),qualitySeeds:[...(first.searchCoverage?.qualitySeeds||[]),...(second.searchCoverage?.qualitySeeds||[])]}}:{})};}
 
 export function healingPerSecond(stats){return ((stats.regeneration_bonus||0)+2.5)/5+(stats.artefakt_heal||0)*(1+(stats.heal_efficiency||0)/100);}
 export function compareHealingStats(a,b){const difference=healingPerSecond(b)-healingPerSecond(a);return Math.abs(difference)>1e-9?difference:0;}
@@ -108,7 +112,97 @@ export function reuseStoredCopies(data,cfg,items){
   search(depth+1,added);
  }
  search(0,0);
- return {...checked,...scoreAcquisition(checked.items,cfg,data),purchase:cost.knownPurchaseSubtotal,unknown:unknown(cost),purchaseNeeded:cost.purchaseNeeded,fullOwned:cost.ownedSlots===checked.items.length,
+ return pricedResult(data,cfg,checked,cost);
+}
+
+// Reuse is the default. With a wallet, also compare genuine tier upgrades
+// without replacing them with the lower-tier copies that already meet the floors.
+export function budgetRarityUpgrades(data,cfg,pool){
+ const wallet=cfg.filters?.cost?.max;
+ if(!(wallet>0)||cfg.ignoreMarketDetails||cfg.omitOwned===false)return [];
+ const baseline=pool.find(b=>b.loadedReference&&b.fullOwned)||pool.find(b=>b.fullOwned);
+ if(!baseline)return [];
+ const stock=ownedConfigurations(data,cfg),plans=new Map();
+ const key=i=>[i.id,i.rarity,i.level].join(':');
+ const price=b=>buildCost(b.items,cfg,data,cfg.market);
+ const plan=(b,cost)=>b.items.filter((_,i)=>!cost.quotes[i].owned).map(key).sort().join('/');
+ const score=b=>cfg.statPriorities?priorityScore(b.s,cfg.statPriorities):b.s.ehp;
+ const rank=(a,b)=>score(b)-score(a)||b.s.ehp-a.s.ehp||a.s.cost-b.s.cost;
+ const improves=(a,b)=>a.s.ehp>b.s.ehp+0.005||score(a)>score(b)+1e-8;
+ // Start with the free build and a few distinct matches from the wider search.
+ const seeds=new Map();
+ for(const seed of [baseline,...pool]){
+  if(seed.s.cost>=wallet)continue;
+  const family=seed.items.map(key).sort().join('/');
+  if(!seeds.has(family))seeds.set(family,seed);
+  if(seeds.size===8)break;
+ }
+ for(const seed of seeds.values()){
+  const cost=price(seed);
+  const swaps=seed.items.flatMap((item,index)=>{
+   if(!cost.quotes[index].owned||item.level!==(cfg.level??15))return [];
+   const exbo=data.artefact.find(a=>a.id===item.id).exbo;
+   return tiers.flatMap(t=>{
+    if(t.available===false||t.id<=item.rarity||!rarityAllowed(item.id,t.id,cfg))return [];
+    const stored=stock.filter(o=>o.id===item.id&&o.level===item.level&&o.rarity===t.id)
+     .reduce((n,o)=>n+o.quantity,0);
+    const used=seed.items.filter((i,j)=>cost.quotes[j].owned&&i.id===item.id&&i.level===item.level&&i.rarity===t.id).length;
+    if(stored>used)return [];
+    const amount=priceQuote(cfg.market,exbo,t.id,item.level).price;
+    if(!(amount>0)||seed.s.cost+amount>wallet)return [];
+    return [{index,amount,item:{id:item.id,level:item.level,rarity:t.id,quality:t.max,bonusKeys:item.bonusKeys}}];
+   });
+  });
+  function consider(a,b){
+   const items=seed.items.slice();
+   items[a.index]=a.item;
+   if(b)items[b.index]=b.item;
+   let result=evaluateEditedBuild(items,cfg,data);
+   // More quality can add infection. If a lower roll is safe, find the
+   // highest safe hundredth for that purchase without changing stored rolls.
+   if(!result.safe&&result.matches){
+    for(const swap of b?[a,b]:[a]){
+     const at=q=>{
+      const trial=items.slice();
+      trial[swap.index]={...swap.item,quality:q/100};
+      return evaluateEditedBuild(trial,cfg,data);
+     };
+     let low=tiers[swap.item.rarity].min*100+1,high=swap.item.quality*100;
+     let safeRoll=at(low);
+     if(!safeRoll.safe)continue;
+     while(high-low>1){
+      const mid=Math.floor((low+high)/2),test=at(mid);
+      if(test.safe){low=mid;safeRoll=test;}else high=mid;
+     }
+     if(safeRoll.matches&&(!result.safe||rank(safeRoll,result)<0))result=safeRoll;
+    }
+   }
+   if(!result.safe||!result.matches||!improves(result,seed)||!improves(result,baseline))return;
+   const next=price(result);
+   if(next.purchaseNeeded!==cost.purchaseNeeded+(b?2:1))return;
+   const id=plan(result,next);
+   if(!plans.has(id)||rank(result,plans.get(id))<0)plans.set(id,pricedResult(data,cfg,result,next));
+  }
+  for(let i=0;i<swaps.length;i++){
+   consider(swaps[i]);
+   for(let j=0;j<i;j++)if(swaps[i].index!==swaps[j].index&&seed.s.cost+swaps[i].amount+swaps[j].amount<=wallet)consider(swaps[i],swaps[j]);
+  }
+ }
+ // Prefer a stronger existing match for the same shopping list. Reuse its
+ // object so the stat leaders and upgrade choices cannot duplicate that row.
+ if(!plans.size)return [];
+ for(const b of pool){
+  if(!b.purchaseNeeded||!improves(b,baseline))continue;
+  const id=plan(b,price(b)),other=plans.get(id);
+  if(other&&rank(b,other)<=1e-12)plans.set(id,b);
+ }
+ const choices=[...plans.values()].sort(rank).slice(0,12);
+ for(const b of choices)b.rarityUpgrade=true;
+ return choices;
+}
+
+function pricedResult(data,cfg,checked,cost){
+ return {...checked,...scoreAcquisition(checked.items,cfg,data),purchase:cost.knownPurchaseSubtotal,unknown:cost.purchaseNeeded-cost.purchaseCovered,purchaseNeeded:cost.purchaseNeeded,fullOwned:cost.ownedSlots===checked.items.length,
   rarityPeak:Math.max(0,...checked.items.map(i=>i.rarity)),rarityBurden:checked.items.reduce((n,i)=>n+i.rarity,0),
   tokens:checked.items.map(i=>[i.id,i.rarity,i.quality,i.level].join(':'))};
 }
