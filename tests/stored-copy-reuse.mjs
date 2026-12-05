@@ -23,6 +23,19 @@ console.log('Stored Rime regression passed: exact copy substituted, 6,000,000 sa
  const filters=Object.fromEntries(Object.entries(minima).map(([key,min])=>[key,{min}]));
  filters.cost={max:42000000};
  const search={...cfg,market:prices,filters};
+ // With a wallet cap, expired prices cannot establish affordability.
+ const scallop=make('Scallop',4,155.95);
+ const budgetCfg={...search,ownedInventory:[...owned,{...scallop,quantity:1}],includeStatLeaders:true};
+ const baseline=[items[0],owned.at(-1),scallop,...items.slice(3)];
+ const buyRose=baseline.map(i=>i===scallop?items[2]:i);
+ const expired=structuredClone(prices);
+ for(const entry of Object.values(expired.items))for(const g of entry.groups)g.lastSale='2000-01-01';
+ assert(!evaluateEditedBuild(buyRose,{...budgetCfg,market:expired},data).matches);
+ assert(!evaluateEditedBuild(baseline.map(i=>i.id===items[1].id?items[2]:i),budgetCfg,data).safe);
+ const catalog={...data,artefact:data.artefact.filter(a=>baseline.some(i=>i.id===a.id))};
+ const options=optimize(catalog,budgetCfg).result;
+ assert(options.some(b=>b.s.cost===0));
+ assert(options.some(b=>b.s.cost===17989000&&b.s.ehp.toFixed(2)==='632.06'));
  assert.equal(evaluateEditedBuild(proposed,search,data).s.cost,29427888);
  for(const order of [proposed,proposed.slice().reverse()]){
   const reused=reuseStoredCopies(data,search,order);

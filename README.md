@@ -4,6 +4,8 @@ Artifact build finder, build upgrader, owned inventory, saved builds, and accoun
 
 ## Local setup
 
+For local testing with current prices, run `npm run preview` and open http://127.0.0.1:4187. This reads public regional prices from Stalzone Labs and caches each region for 15 minutes. It sends no profile or build data. When the service is unavailable the preview uses cached prices, subject to the usual expiration rules.
+
 Install Node.js 24 or newer. Run npm start and open http://127.0.0.1:4180.
 The builder uses bundled market snapshots without credentials. Live auction refresh and player lookup require approved EXBO credentials supplied through environment variables (EXBO_CLIENT_ID and EXBO_CLIENT_SECRET, or EXBO_TOKEN). The example file documents the variables; the server does not automatically load .env files.
 
