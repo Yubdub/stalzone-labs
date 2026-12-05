@@ -50,33 +50,57 @@ export function healingArtifactAllowed(artifact,raw){const speedArtifact=['Spira
 
 export function remainingStatBounds(candidates,cfg,container,ownedCohorts={},data){const keys=filterStats.filter(stat=>stat.key!=='ehp'&&stat.key!=='cost'&&cfg.filters?.[stat.key]?.min!=null).map(stat=>stat.key),suffix=keys.map(()=>new Float64Array(candidates.length+1)),upper=keys.map(()=>new Float64Array(candidates.length)),eff=(container.effectiveness??100)/100,budgeted=cfg.filters?.cost?.min!=null||cfg.filters?.cost?.max!=null;const rawKey=key=>key==='speed'?'speed_modifier':key==='running_speed'?'sprint_speed_modifier':key;const ranges=new Map();for(let i=candidates.length-1;i>=0;i--){const c=candidates[i],canFund=!budgeted||c.quote.price!=null||(ownedCohorts[c.id+':'+c.rarity+':'+c.level]||0)>0,key=c.id+':'+c.rarity+':'+c.level+':'+c.bonusKeys.join(','),tier=tiers[c.rarity];let range=ranges.get(key);if(!range){const artifact=data?.artefact.find(a=>a.id===c.id);range=artifact?[artifactStats(artifact,c.level,tier.id===0?0:tier.min+.01,c.bonusKeys,c.rarity),artifactStats(artifact,c.level,tier.max,c.bonusKeys,c.rarity)]:[c.raw,c.raw];ranges.set(key,range);}for(let j=0;j<keys.length;j++){const k=rawKey(keys[j]),value=Math.max(c.raw[k]||0,range[0][k]||0,range[1][k]||0)*eff;upper[j][i]=value;suffix[j][i]=Math.max(suffix[j][i+1],canFund?Math.max(0,value):0);}}return(s,index,remaining,selected=[])=>keys.every((key,j)=>{const value=key==='bullet_dmg_factor'?s.container_bullet_resistance??s[key]??0:s[key]||0,qualityHeadroom=selected.reduce((sum,i)=>sum+Math.max(0,upper[j][i]-(candidates[i].raw[rawKey(key)]||0)*eff),0);return value+qualityHeadroom+remaining*suffix[j][index]>=cfg.filters[key].min-1e-8;});}
 
-// Prefer real stored copies over same-tier purchases, using their actual rolls.
+// Check substitutions together: a stronger stored roll can offset a weaker one.
 export function reuseStoredCopies(data,cfg,items){
  cfg={...cfg,ownedInventory:cfg.omitOwned===false?[]:cfg.ownedInventory};
- const stock=cfg.omitOwned===false?[]:ownedConfigurations(data,cfg);
- let checked=evaluateEditedBuild(items,cfg,data);
- for(let pass=0;pass<items.length&&stock.length;pass++){
-  const cost=buildCost(checked.items,cfg,data,cfg.market||{}),remaining=stock.map(copy=>({...copy,remaining:copy.quantity}));
-  checked.items.forEach((item,index)=>{if(!cost.quotes[index].owned)return;const copy=remaining.find(o=>o.remaining>0&&o.id===item.id&&o.rarity===item.rarity&&o.level===item.level&&Math.abs(o.quality-item.quality)<1e-6);if(copy)copy.remaining--;});
-  let best=null,bestCost=null;
-  for(let slot=0;slot<checked.items.length;slot++){
-   if(cost.quotes[slot].owned)continue;
-   const item=checked.items[slot];
-   for(const copy of remaining){
-    if(copy.remaining<1||copy.id!==item.id||copy.rarity!==item.rarity||copy.level!==item.level)continue;
-    const replacement={id:copy.id,rarity:copy.rarity,level:copy.level,quality:copy.quality,bonusKeys:copy.bonusKeys.slice()};
-    const trial=checked.items.map((old,index)=>index===slot?replacement:old),result=evaluateEditedBuild(trial,cfg,data);
-    if(!result.safe||!result.matches)continue;
-    const nextCost=buildCost(trial,cfg,data,cfg.market||{});
-    if(nextCost.ownedSlots<=cost.ownedSlots)continue;
-    if(!best||nextCost.knownPurchaseSubtotal<bestCost.knownPurchaseSubtotal||(nextCost.knownPurchaseSubtotal===bestCost.knownPurchaseSubtotal&&result.s.ehp>best.s.ehp)){best=result;bestCost=nextCost;}
-   }
+ const stock=ownedConfigurations(data,cfg);
+ const quote=trial=>buildCost(trial,cfg,data,cfg.market||{});
+ const unknown=cost=>cost.purchaseNeeded-cost.purchaseCovered;
+ let checked=evaluateEditedBuild(items,cfg,data),cost=quote(items);
+ // Reserve copies already counted in the build before assigning other slots.
+ items.forEach((item,index)=>{
+  if(!cost.quotes[index].owned)return;
+  const copy=stock.find(o=>o.quantity>0&&o.id===item.id&&o.rarity===item.rarity&&o.level===item.level&&Math.abs(o.quality-item.quality)<1e-6);
+  if(copy)copy.quantity--;
+ });
+ const slots=items.flatMap((item,index)=>{
+  if(cost.quotes[index].owned)return [];
+  const copies=stock.filter(o=>o.quantity>0&&o.id===item.id&&o.level===item.level);
+  return copies.length?[{index,copies}]:[];
+ });
+ const trial=items.slice(),originalOwned=cost.ownedSlots;
+ // Try full reuse first. Bound work for inventories with many distinct rolls.
+ let trialsLeft=256;
+ function search(depth,added){
+  if(!trialsLeft||originalOwned+added+slots.length-depth<cost.ownedSlots)return;
+  if(depth===slots.length){
+   if(!added)return;
+   trialsLeft--;
+   const result=evaluateEditedBuild(trial.slice(),cfg,data);
+   if(!result.safe||!result.matches)return;
+   const next=quote(result.items);
+   const better=next.ownedSlots-cost.ownedSlots||unknown(cost)-unknown(next)
+    ||cost.knownPurchaseSubtotal-next.knownPurchaseSubtotal||result.s.ehp-checked.s.ehp;
+   if(better>0){checked=result;cost=next;}
+   return;
   }
-  if(!best)break;
-  checked=best;
+  const {index,copies}=slots[depth];
+  for(const copy of copies){
+   if(!trialsLeft)break;
+   if(!copy.quantity)continue;
+   const {id,rarity,level,quality,bonusKeys}=copy;
+   trial[index]={id,rarity,level,quality,bonusKeys:bonusKeys.slice()};
+   copy.quantity--;
+   search(depth+1,added+1);
+   copy.quantity++;
+  }
+  trial[index]=items[index];
+  search(depth+1,added);
  }
- const cost=buildCost(checked.items,cfg,data,cfg.market||{});
- return {...checked,...scoreAcquisition(checked.items,cfg,data),purchase:cost.knownPurchaseSubtotal,unknown:cost.purchaseNeeded-cost.purchaseCovered,fullOwned:cost.ownedSlots===checked.items.length,tokens:checked.items.map(i=>[i.id,i.rarity,i.quality,i.level].join(':'))};
+ search(0,0);
+ return {...checked,...scoreAcquisition(checked.items,cfg,data),purchase:cost.knownPurchaseSubtotal,unknown:unknown(cost),fullOwned:cost.ownedSlots===checked.items.length,
+  rarityPeak:Math.max(0,...checked.items.map(i=>i.rarity)),rarityBurden:checked.items.reduce((n,i)=>n+i.rarity,0),
+  tokens:checked.items.map(i=>[i.id,i.rarity,i.quality,i.level].join(':'))};
 }
 
 export function isMainlyOffsetArtifact(artifact){

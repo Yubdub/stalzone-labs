@@ -9,3 +9,30 @@ const minWallet=reuseStoredCopies(data,{...cfg,filters:{cost:{min:original.s.cos
 const disabled=reuseStoredCopies(data,{...cfg,omitOwned:false,filters:{}},items);assert.equal(disabled.items[1].quality,160);assert.equal(disabled.fullOwned,false);
 const rime=data.artefact.find(a=>a.name==='Rime'),small={...data,artefact:[rime],containers:[{id:'test-bag',levels:[{size:1,effectiveness:100,inner_protection:60}]}],backpacks:[]};const tinyCfg={...cfg,armor:'',container:'test-bag',filters:{bullet_dmg_factor:{min:20},cost:{max:7000000}},ownedInventory:[owned.at(-1)],preferAcquisition:false,minTypeChanges:1};const found=optimize(small,tinyCfg);assert(found.result.length);assert(found.result.every(result=>result.items[0].quality===154.45&&result.s.cost===0));
 console.log('Stored Rime regression passed: exact copy substituted, 6,000,000 saved, stats recomputed, quantity/targets/minimum wallet respected, disabled credit preserved, optimizer returns actual stored roll.');console.log(JSON.stringify({beforeEHP:original.s.ehp,afterEHP:next.s.ehp,beforeCost:original.s.cost,afterCost:next.s.cost}));
+// A higher-tier stored Atom offsets the vitality lost on a lower-roll Magma.
+// The second Cursed Rose is still a purchase.
+{
+ const proposed=[make('Atom',1,115),make('Rime',4,154.45),...items.slice(2,6),make('Magma',2,130)];
+ const prices=structuredClone(market);
+ const groups=item=>prices.items[data.artefact.find(a=>a.id===item.id).exbo].groups;
+ groups(items[0]).push({...groups(items[0])[0],tier:1,median:2550000});
+ groups(items[2])[0].median=17989000;
+ groups(items[6])[0].median=8888888;
+ const minima={ehp:627.01,bullet_dmg_factor:108.69,heal_efficiency:15.85,health_bonus:11.98,
+  speed:-5,running_speed:0,regeneration_bonus:4.27,artefakt_heal:0,stamina_bonus:14.04,max_weight_bonus:25};
+ const filters=Object.fromEntries(Object.entries(minima).map(([key,min])=>[key,{min}]));
+ filters.cost={max:42000000};
+ const search={...cfg,market:prices,filters};
+ assert.equal(evaluateEditedBuild(proposed,search,data).s.cost,29427888);
+ for(const order of [proposed,proposed.slice().reverse()]){
+  const reused=reuseStoredCopies(data,search,order);
+  assert(reused.matches&&reused.safe);
+  assert.equal(reused.s.cost,17989000);
+  assert.equal(reused.s.ehp.toFixed(2),'632.06');
+  assert.equal(buildCost(reused.items,search,data,prices).ownedSlots,6);
+ }
+ // Neither swap alone passes this tighter range.
+ filters.health_bonus.max=12;
+ assert.equal(reuseStoredCopies(data,search,proposed).s.cost,17989000);
+ assert.equal(reuseStoredCopies(data,{...search,rarityExclusions:{[items[0].id]:[2]}},proposed).s.cost,29427888);
+}
