@@ -9,6 +9,14 @@ For local testing with current prices, run `npm run preview` and open http://127
 Install Node.js 24 or newer. Run npm start and open http://127.0.0.1:4180.
 The builder uses bundled market snapshots without credentials. Live auction refresh and player lookup require approved EXBO credentials supplied through environment variables (EXBO_CLIENT_ID and EXBO_CLIENT_SECRET, or EXBO_TOKEN). The example file documents the variables; the server does not automatically load .env files.
 
+## Equipment updates
+
+The **Refresh optimizer catalog** workflow checks both sources daily at 07:23 UTC. It also supports **Run workflow** on the default branch. Enable GitHub Actions and allow its token to write to the default branch. Use Render's **On Commit** deployment setting. The workflow pushes only a changed, validated `public/data.json`. Pull those commits before pushing local edits. A failed check, blocked push or failed deployment leaves the previous published catalog in place. Check the workflow logs for rejected changes and the Render deploy log for publication. GitHub can delay scheduled runs or disable schedules after prolonged repository inactivity.
+
+The catalog adapts the [EXBO global database](https://github.com/EXBO-Studio/stalzone-database) under Apache 2.0. See `EXBO-LICENSE.txt`. We convert ranges, omit redundant armor modification rows, retain existing item IDs, and supplement artifact bonuses and missing items from the [STALZONE Wiki calculator](https://stalzone.wiki/en/builds-calculator). Each item's `origin` describes its base stats. The catalog records the upstream revision and the UTC date of the last catalog change. All regions share these stats. Auction prices refresh separately on Render.
+
+To refresh locally, check out the official database as shown in the workflow, then run `node scripts/refresh-catalog.mjs PATH_TO_CHECKOUT` followed by `node tests/catalog.mjs`. The importer requires all 15 armor and artifact upgrade files and checks the modeled base-stat scaling against EXBO. Unknown bonus layouts, missing required items and suspected infection scale changes require manual review. Previously saved bonus selections follow a single replacement key when unambiguous. Confirm changed selections in Storage. Check patch notes separately for changes to mechanics, bonus scaling or regional differences.
+
 ## Data and privacy
 
 Owned items, saved builds, and preferences stay in each user's browser. Export them before clearing browser data. Credentials, live market caches, personal exports, local backups, and Windows launchers are excluded from this repository.

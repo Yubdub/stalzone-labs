@@ -1,0 +1,41 @@
+name: Refresh optimizer catalog
+on:
+  schedule:
+    - cron: '23 7 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: optimizer-catalog
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 24
+      - name: Read the official global equipment files
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/EXBO-Studio/stalzone-database.git "$RUNNER_TEMP/exbo"
+          git -C "$RUNNER_TEMP/exbo" sparse-checkout set global/items/artefact global/items/armor global/items/containers global/items/backpacks
+          test -z "$(find "$RUNNER_TEMP/exbo/global" -type l -print -quit)"
+      - name: Validate and compare with the published catalog
+        run: |
+          node scripts/refresh-catalog.mjs "$RUNNER_TEMP/exbo"
+          node tests/catalog.mjs
+          npm run check
+      - name: Publish only a validated change
+        run: |
+          if git diff --quiet -- public/data.json; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add public/data.json
+          git commit -m "Refresh optimizer equipment and artifact stats"
+          git push origin "HEAD:$GITHUB_REF_NAME"
